@@ -1,8 +1,11 @@
 use std::ffi::CString;
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
+#[cfg(not(feature = "plugin"))]
 use std::path::{Path, PathBuf};
 
+use crate::bookmarks::Bookmarks;
+use crate::decompiler::CFunction;
 use crate::ffi::BADADDR;
 use crate::ffi::bytes::{
     get_flags, idalib_get_byte, idalib_get_bytes, idalib_get_dword, idalib_get_qword,
@@ -14,12 +17,16 @@ use crate::ffi::entry::{get_entry, get_entry_ordinal, get_entry_qty};
 use crate::ffi::func::{
     add_func, del_func, get_func, get_func_qty, getn_func, idalib_get_func_cmt, idalib_set_func_cmt,
 };
-use crate::ffi::hexrays::{decompile_func, init_hexrays_plugin, term_hexrays_plugin};
+#[cfg(not(feature = "plugin"))]
+use crate::ffi::hexrays::term_hexrays_plugin;
+use crate::ffi::hexrays::{change_hexrays_config, decompile_function, init_hexrays_plugin};
+#[cfg(not(feature = "plugin"))]
+use crate::ffi::ida::{auto_wait, close_database_with, open_database_quiet};
 use crate::ffi::ida::{
-    auto_wait, close_database_with, make_signatures, open_database_quiet, set_screen_ea,
+    idalib_process_config_directive, is_decompiler_available, make_signatures, set_screen_ea,
 };
 use crate::ffi::insn::{decode, idalib_print_insn_mnem, idalib_print_operand};
-use crate::ffi::loader::find_plugin;
+use crate::ffi::plugin::find_plugin;
 use crate::ffi::name::set_name;
 use crate::ffi::processor::get_ph;
 use crate::ffi::search::{idalib_find_defined, idalib_find_imm, idalib_find_text};
@@ -41,6 +48,9 @@ use crate::ffi::typeinf::{
     // UDT (struct/union) operations
     idalib_find_udt_member_by_name,
     idalib_find_udt_member_by_offset,
+    // Declaration printing
+    idalib_format_cfunc_decls,
+    idalib_format_decls,
     // Enum operations
     idalib_get_enum_member_count,
     idalib_get_enum_member_info,
@@ -84,11 +94,8 @@ use crate::ffi::typeinf::{
     idalib_parse_decl,
     idalib_print_type,
 };
-use crate::ffi::util::{is_align_insn, next_head, prev_head, str2reg};
+use crate::ffi::util::{get_imagebase, is_align_insn, next_head, prev_head, str2reg};
 use crate::ffi::xref::{xrefblk_t, xrefblk_t_first_from, xrefblk_t_first_to};
-
-use crate::bookmarks::Bookmarks;
-use crate::decompiler::CFunction;
 use crate::func::{Function, FunctionId};
 use crate::insn::{Insn, Register};
 use crate::meta::{Metadata, MetadataMut};
@@ -97,11 +104,14 @@ use crate::plugin::Plugin;
 use crate::processor::Processor;
 use crate::segment::{Segment, SegmentId};
 use crate::strings::StringList;
+use crate::typeinf::FormatDeclsOptions;
 use crate::xref::{XRef, XRefQuery};
 use crate::{Address, AddressFlags, IDAError, IDARuntimeHandle, prepare_library};
 
 pub struct IDB {
+    #[cfg(not(feature = "plugin"))]
     path: PathBuf,
+    #[cfg(not(feature = "plugin"))]
     save: bool,
     decompiler: bool,
     _guard: IDARuntimeHandle,
@@ -109,6 +119,7 @@ pub struct IDB {
 }
 
 #[derive(Debug, Clone)]
+#[cfg(not(feature = "plugin"))]
 pub struct IDBOpenOptions {
     idb: Option<PathBuf>,
     ftype: Option<String>,
@@ -117,6 +128,7 @@ pub struct IDBOpenOptions {
     auto_analyse: bool,
 }
 
+#[cfg(not(feature = "plugin"))]
 impl Default for IDBOpenOptions {
     fn default() -> Self {
         Self {
@@ -128,6 +140,7 @@ impl Default for IDBOpenOptions {
     }
 }
 
+#[cfg(not(feature = "plugin"))]
 impl IDBOpenOptions {
     pub fn new() -> Self {
         Self::default()
@@ -170,10 +183,12 @@ impl IDBOpenOptions {
 }
 
 impl IDB {
+    #[cfg(not(feature = "plugin"))]
     pub fn open(path: impl AsRef<Path>) -> Result<Self, IDAError> {
         Self::open_with(path, true, false)
     }
 
+    #[cfg(not(feature = "plugin"))]
     pub fn open_with(
         path: impl AsRef<Path>,
         auto_analyse: bool,
@@ -182,6 +197,7 @@ impl IDB {
         Self::open_full_with(path, auto_analyse, save, &[] as &[&str])
     }
 
+    #[cfg(not(feature = "plugin"))]
     fn open_full_with(
         path: impl AsRef<Path>,
         auto_analyse: bool,
@@ -197,7 +213,7 @@ impl IDB {
 
         open_database_quiet(path, auto_analyse, args)?;
 
-        let decompiler = unsafe { init_hexrays_plugin(0.into()) };
+        let decompiler = is_decompiler_available() && unsafe { init_hexrays_plugin(0.into()) };
 
         Ok(Self {
             path: path.to_owned(),
@@ -208,14 +224,28 @@ impl IDB {
         })
     }
 
+    #[cfg(feature = "plugin")]
+    pub fn current() -> Result<Self, IDAError> {
+        let _guard = prepare_library();
+
+        Ok(Self {
+            decompiler: is_decompiler_available() && unsafe { init_hexrays_plugin(0.into()) },
+            _guard,
+            _marker: PhantomData,
+        })
+    }
+
+    #[cfg(not(feature = "plugin"))]
     pub fn path(&self) -> &Path {
         &self.path
     }
 
+    #[cfg(not(feature = "plugin"))]
     pub fn save_on_close(&mut self, status: bool) {
         self.save = status;
     }
 
+    #[cfg(not(feature = "plugin"))]
     pub fn auto_wait(&mut self) -> bool {
         unsafe { auto_wait() }
     }
@@ -228,8 +258,58 @@ impl IDB {
         make_signatures(only_pat)
     }
 
+    pub fn format_decls(&self) -> Result<String, IDAError> {
+        // `INCL_DEPS` pulls in definitions reachable by value, while `DEF_FWD`
+        // covers types only reachable through pointers.
+        self.format_decls_with(FormatDeclsOptions::INCL_DEPS | FormatDeclsOptions::DEF_FWD)
+    }
+
+    pub fn format_decls_with(&self, options: FormatDeclsOptions) -> Result<String, IDAError> {
+        unsafe { idalib_format_decls(options.bits()) }.map_err(IDAError::ffi)
+    }
+
+    pub fn format_cfunc_decls<'a>(&'a self, cfunc: &CFunction<'a>) -> Result<String, IDAError> {
+        // `INCL_DEPS` pulls in definitions reachable by value, while `DEF_FWD`
+        // covers types only reachable through pointers.
+        self.format_cfunc_decls_with(
+            cfunc,
+            FormatDeclsOptions::INCL_DEPS | FormatDeclsOptions::DEF_FWD,
+        )
+    }
+
+    pub fn format_cfunc_decls_with<'a>(
+        &'a self,
+        cfunc: &CFunction<'a>,
+        options: FormatDeclsOptions,
+    ) -> Result<String, IDAError> {
+        unsafe { idalib_format_cfunc_decls(cfunc.as_ptr(), options.bits()) }.map_err(IDAError::ffi)
+    }
+
     pub fn decompiler_available(&self) -> bool {
         self.decompiler
+    }
+
+    pub fn modify_decompiler_config(&mut self, directive: impl AsRef<str>) -> Result<(), IDAError> {
+        if !self.decompiler {
+            return Err(IDAError::ffi_with("no decompiler available"));
+        }
+
+        let directive = directive.as_ref();
+        let s = CString::new(directive).map_err(IDAError::ffi)?;
+
+        if unsafe { change_hexrays_config(s.as_ptr()) } {
+            Ok(())
+        } else {
+            Err(IDAError::ffi_with(format!(
+                "failed to apply hexrays config directive `{directive}`"
+            )))
+        }
+    }
+
+    pub fn modify_ida_config(&mut self, directive: impl AsRef<str>) -> Result<(), IDAError> {
+        let s = CString::new(directive.as_ref()).map_err(IDAError::ffi)?;
+        unsafe { idalib_process_config_directive(s.as_ptr()) };
+        Ok(())
     }
 
     pub fn meta(&self) -> Metadata<'_> {
@@ -262,6 +342,30 @@ impl IDB {
         }
 
         Some(Function::from_ptr(ptr))
+    }
+
+    pub fn add_function(&mut self, start: Address) -> Result<(), IDAError> {
+        self.add_function_with(start, BADADDR.into())
+    }
+
+    pub fn add_function_with(&mut self, start: Address, end: Address) -> Result<(), IDAError> {
+        if unsafe { add_func(start.into(), end.into()) } {
+            Ok(())
+        } else {
+            Err(IDAError::ffi_with(format!(
+                "failed to add function at {start:#x}"
+            )))
+        }
+    }
+
+    pub fn remove_function(&mut self, start: Address) -> Result<(), IDAError> {
+        if unsafe { del_func(start.into()) } {
+            Ok(())
+        } else {
+            Err(IDAError::ffi_with(format!(
+                "failed to delete function at {start:#x}"
+            )))
+        }
     }
 
     pub fn next_head(&self, ea: Address) -> Option<Address> {
@@ -935,7 +1039,7 @@ impl IDB {
         }
 
         Ok(unsafe {
-            decompile_func(f.as_ptr(), all_blocks)
+            decompile_function(f.start_address().into(), all_blocks)
                 .map(|f| CFunction::new(f).expect("null pointer checked"))?
         })
     }
@@ -1166,10 +1270,10 @@ impl IDB {
     where
         T: AsRef<str> + 'a,
     {
-        let mut cur = 0u64;
+        let mut cur = Some(0u64);
         std::iter::from_fn(move || {
-            let found = self.find_text(cur, text.as_ref())?;
-            cur = self.find_defined(found).unwrap_or(BADADDR.into());
+            let found = self.find_text(cur?, text.as_ref())?;
+            cur = self.find_defined(found);
             Some(found)
         })
     }
@@ -1216,6 +1320,10 @@ impl IDB {
 
     pub fn flags_at(&self, ea: Address) -> AddressFlags<'_> {
         AddressFlags::new(unsafe { get_flags(ea.into()) })
+    }
+
+    pub fn image_base(&self) -> Address {
+        unsafe { get_imagebase() }.into()
     }
 
     pub fn get_byte(&self, ea: Address) -> u8 {
@@ -1326,14 +1434,6 @@ impl IDB {
     // Function management
     // =========================================================================
 
-    /// Create a new function at the given address.
-    ///
-    /// IDA will automatically determine the function boundaries.
-    /// Returns `true` if the function was created successfully.
-    pub fn add_function(&self, ea: Address) -> bool {
-        unsafe { add_func(ea.into(), BADADDR) }
-    }
-
     /// Create a new function with explicit start and end addresses.
     ///
     /// Returns `true` if the function was created successfully.
@@ -1362,7 +1462,7 @@ impl IDB {
                 name.as_ref()
             )))
         } else {
-            Ok(Plugin::from_ptr(ptr))
+            Ok(Plugin::from_ptr(ptr as *const _))
         }
     }
 
@@ -1371,6 +1471,7 @@ impl IDB {
     }
 }
 
+#[cfg(not(feature = "plugin"))]
 impl Drop for IDB {
     fn drop(&mut self) {
         if self.decompiler {
@@ -1392,21 +1493,19 @@ impl<'a> Iterator for EntryPointIter<'a> {
     type Item = Address;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.index >= self.limit {
-            return None;
+        while self.index < self.limit {
+            let index = self.index;
+            self.index += 1;
+
+            let ordinal = unsafe { get_entry_ordinal(index) };
+            let addr = unsafe { get_entry(ordinal) };
+
+            if addr != BADADDR {
+                return Some(addr.into());
+            }
         }
 
-        let ordinal = unsafe { get_entry_ordinal(self.index) };
-        let addr = unsafe { get_entry(ordinal) };
-
-        self.index += 1;
-
-        // skip invalid entries
-        if addr == BADADDR {
-            return self.next();
-        }
-
-        Some(addr.into())
+        None
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {

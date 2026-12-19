@@ -3,6 +3,7 @@ use std::mem;
 use bitflags::bitflags;
 
 use crate::ffi::insn::insn_t;
+use crate::ffi::insn::idalib_print_insn_mnem;
 use crate::ffi::insn::op::*;
 use crate::ffi::util::{is_basic_block_end, is_call_insn, is_indirect_jump_insn, is_ret_insn};
 
@@ -26,22 +27,47 @@ pub struct Operand {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(u8)]
 pub enum OperandType {
     // Void -- we exclude it during creation
-    Reg = o_reg,
-    Mem = o_mem,
-    Phrase = o_phrase,
-    Displ = o_displ,
-    Imm = o_imm,
-    Far = o_far,
-    Near = o_near,
-    IdpSpec0 = o_idpspec0,
-    IdpSpec1 = o_idpspec1,
-    IdpSpec2 = o_idpspec2,
-    IdpSpec3 = o_idpspec3,
-    IdpSpec4 = o_idpspec4,
-    IdpSpec5 = o_idpspec5,
+    Reg,
+    Mem,
+    Phrase,
+    Displ,
+    Imm,
+    Far,
+    Near,
+    IdpSpec0,
+    IdpSpec1,
+    IdpSpec2,
+    IdpSpec3,
+    IdpSpec4,
+    IdpSpec5,
+    Other(u8),
+}
+
+impl OperandType {
+    #[expect(
+        non_upper_case_globals,
+        reason = "the o_* constants come from the SDK and keep their C names"
+    )]
+    fn from_raw(raw: u8) -> Self {
+        match raw {
+            o_reg => Self::Reg,
+            o_mem => Self::Mem,
+            o_phrase => Self::Phrase,
+            o_displ => Self::Displ,
+            o_imm => Self::Imm,
+            o_far => Self::Far,
+            o_near => Self::Near,
+            o_idpspec0 => Self::IdpSpec0,
+            o_idpspec1 => Self::IdpSpec1,
+            o_idpspec2 => Self::IdpSpec2,
+            o_idpspec3 => Self::IdpSpec3,
+            o_idpspec4 => Self::IdpSpec4,
+            o_idpspec5 => Self::IdpSpec5,
+            other => Self::Other(other),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -89,6 +115,7 @@ bitflags! {
 }
 
 pub type InsnType = u16;
+const _: [InsnType; 3] = [arm::ARM_null, mips::MIPS_null, x86::NN_null];
 
 impl Insn {
     pub(crate) fn from_repr(inner: insn_t) -> Self {
@@ -101,6 +128,12 @@ impl Insn {
 
     pub fn itype(&self) -> InsnType {
         self.inner.itype as _
+    }
+
+    pub fn mnemonic(&self) -> Option<String> {
+        let s = unsafe { idalib_print_insn_mnem(self.address().into()) };
+
+        if s.is_empty() { None } else { Some(s) }
     }
 
     pub fn operand(&self, n: usize) -> Option<Operand> {
@@ -156,11 +189,11 @@ impl Operand {
     }
 
     pub fn offb(&self) -> i8 {
-        self.inner.offb
+        self.inner.offb as _
     }
 
     pub fn offo(&self) -> i8 {
-        self.inner.offo
+        self.inner.offo as _
     }
 
     pub fn n(&self) -> usize {
@@ -172,7 +205,7 @@ impl Operand {
     }
 
     pub fn type_(&self) -> OperandType {
-        unsafe { mem::transmute(self.inner.type_) }
+        OperandType::from_raw(self.inner.type_)
     }
 
     pub fn dtype(&self) -> OperandDataType {
@@ -260,7 +293,7 @@ impl Operand {
 
     pub fn processor_specific_flag1(&self) -> Option<i8> {
         if self.is_processor_specific() {
-            Some(self.inner.specflag1)
+            Some(self.inner.specflag1 as _)
         } else {
             None
         }
@@ -268,7 +301,7 @@ impl Operand {
 
     pub fn processor_specific_flag2(&self) -> Option<i8> {
         if self.is_processor_specific() {
-            Some(self.inner.specflag2)
+            Some(self.inner.specflag2 as _)
         } else {
             None
         }
@@ -276,7 +309,7 @@ impl Operand {
 
     pub fn processor_specific_flag3(&self) -> Option<i8> {
         if self.is_processor_specific() {
-            Some(self.inner.specflag3)
+            Some(self.inner.specflag3 as _)
         } else {
             None
         }
@@ -284,7 +317,7 @@ impl Operand {
 
     pub fn processor_specific_flag4(&self) -> Option<i8> {
         if self.is_processor_specific() {
-            Some(self.inner.specflag4)
+            Some(self.inner.specflag4 as _)
         } else {
             None
         }
@@ -299,6 +332,7 @@ impl Operand {
                 | OperandType::IdpSpec3
                 | OperandType::IdpSpec4
                 | OperandType::IdpSpec5
+                | OperandType::Other(_)
         )
     }
 }

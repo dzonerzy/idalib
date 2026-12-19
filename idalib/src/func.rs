@@ -1,5 +1,6 @@
 use std::marker::PhantomData;
 use std::mem;
+use std::ops::Range;
 use std::pin::Pin;
 use std::ptr;
 
@@ -10,7 +11,8 @@ use cxx::UniquePtr;
 use crate::Address;
 use crate::ffi::func::{
     calc_thunk_func_target, cfg_flags, fc_block_type_t, flags, func_t, gdl_graph_t,
-    idalib_func_flags, idalib_func_flow_chart, idalib_func_name, idalib_get_func_cmt,
+    idalib_func_flags, idalib_func_flow_chart, idalib_func_name,
+    idalib_func_tails, idalib_get_func_cmt,
     idalib_get_func_flags, idalib_qbasic_block_preds, idalib_qbasic_block_succs,
     idalib_qflow_graph_getn_block, idalib_set_func_end, idalib_set_func_flags,
     idalib_set_func_start, idalib_update_func, lock_func, qbasic_block_t, qflow_chart_t,
@@ -261,6 +263,13 @@ impl<'a> Function<'a> {
         }
     }
 
+    pub fn tails(&self) -> impl ExactSizeIterator<Item = Range<Address>> {
+        let mut tails = Vec::new();
+        unsafe { idalib_func_tails(self.ptr, &mut tails) };
+
+        tails.into_iter().map(|tail| tail.start_ea..tail.end_ea)
+    }
+
     pub fn cfg(&self) -> Result<FunctionCFG<'_>, IDAError> {
         self.cfg_with(FunctionCFGFlags::empty())
     }
@@ -273,6 +282,10 @@ impl<'a> Function<'a> {
             _marker: PhantomData,
         })
     }
+}
+
+impl Drop for Function<'_> {
+    fn drop(&mut self) {}
 }
 
 impl<'a> FunctionCFG<'a> {

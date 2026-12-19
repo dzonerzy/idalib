@@ -2,7 +2,10 @@
 #![allow(clippy::missing_safety_doc)]
 #![allow(clippy::identity_op)]
 #![allow(clippy::needless_lifetimes)]
+#![allow(non_camel_case_types)]
 #![allow(unsafe_op_in_unsafe_fn)]
+#![allow(unnecessary_transmutes)]
+#![allow(unused_imports)]
 
 use std::path::PathBuf;
 
@@ -79,6 +82,8 @@ include_cpp! {
 
     generate!("qstring")
 
+    opaque!("std::.*")
+
     // generate_pod!("cm_t")
     // generate_pod!("comp_t")
     // generate_pod!("compiler_info_t")
@@ -95,6 +100,15 @@ include_cpp! {
     generate!("is_data")
     generate!("is_code")
     generate!("get_flags")
+    generate!("is_byte")
+    generate!("is_word")
+    generate!("is_dword")
+    generate!("is_qword")
+    generate!("is_oword")
+    generate!("is_float")
+    generate!("is_double")
+    generate!("is_strlit")
+    generate!("is_off")
 
     // entry
     generate!("get_entry")
@@ -121,6 +135,8 @@ include_cpp! {
     generate!("str2reg")
 
     // funcs
+    generate!("add_func")
+    generate!("del_func")
     generate!("func_t")
     generate!("lock_func")
     generate!("get_func")
@@ -168,6 +184,7 @@ include_cpp! {
     // hexrays
     generate!("init_hexrays_plugin")
     generate!("term_hexrays_plugin")
+    generate!("change_hexrays_config")
 
     // generate!("decompile_func")
     generate!("cfuncptr_t")
@@ -216,17 +233,24 @@ include_cpp! {
     generate!("MERR_LOOP")
     */
 
+    block!("eamap_t")
+    block!("boundaries_t")
+
     generate!("carg_t")
     generate!("carglist_t")
 
-    extern_cpp_type!("cblock_t", crate::hexrays::cblock_t)
-    extern_cpp_type!("cfunc_t", crate::hexrays::cfunc_t)
-    extern_cpp_type!("citem_t", crate::hexrays::citem_t)
-    extern_cpp_type!("cinsn_t", crate::hexrays::cinsn_t)
-    extern_cpp_type!("cexpr_t", crate::hexrays::cexpr_t)
-    extern_cpp_type!("cswitch_t", crate::hexrays::cswitch_t)
-    extern_cpp_type!("ctry_t", crate::hexrays::ctry_t)
-    extern_cpp_type!("cthrow_t", crate::hexrays::cthrow_t)
+    generate!("cblock_t")
+    generate!("cfunc_t")
+    generate!("citem_t")
+    generate!("cinsn_t")
+    generate!("cexpr_t")
+    generate!("cswitch_t")
+    generate!("ctry_t")
+    generate!("cthrow_t")
+    generate!("cnumber_t")
+    generate!("lvar_t")
+    generate!("lvar_locator_t")
+    generate!("vdloc_t")
 
     // idalib
     generate!("open_database")
@@ -356,10 +380,18 @@ include_cpp! {
     generate!("clear_strlist")
     generate!("get_strlist_qty")
 
+    // typeinf
+    generate!("PDF_INCL_DEPS")
+    generate!("PDF_DEF_FWD")
+    generate!("PDF_DEF_BASE")
+    generate!("PDF_HEADER_CMT")
+    generate!("PDF_NO_ANON_NAME")
+
     // loader
-    generate!("plugin_t")
+    extern_cpp_type!("plugin_t", crate::plugin::plugin_t)
     generate!("find_plugin")
     generate!("run_plugin")
+    generate!("get_imagebase")
 
     generate!("PLUGIN_MOD")
     generate!("PLUGIN_DRAW")
@@ -487,6 +519,7 @@ pub mod hexrays {
         Stop,
         Cloud,
         Loop,
+        Timeout,
         Unknown,
     }
 
@@ -540,6 +573,7 @@ pub mod hexrays {
                 merror_t::MERR_STOP => Self::Stop,
                 merror_t::MERR_CLOUD => Self::Cloud,
                 merror_t::MERR_LOOP => Self::Loop,
+                merror_t::MERR_TIMEOUT => Self::Timeout,
                 _ => Self::Unknown,
             }
         }
@@ -554,10 +588,10 @@ pub mod hexrays {
         include!(concat!(env!("OUT_DIR"), "/hexrays.rs"));
     }
 
-    pub use __impl::{cblock_t, cexpr_t, cfunc_t, cinsn_t, citem_t, cswitch_t, cthrow_t, ctry_t};
-
     pub use super::ffi::{
-        carg_t, carglist_t, cfuncptr_t, init_hexrays_plugin, term_hexrays_plugin,
+        carg_t, carglist_t, cblock_t, cexpr_t, cfunc_t, change_hexrays_config, cinsn_t, citem_t,
+        cswitch_t, cthrow_t, ctry_t, init_hexrays_plugin,
+        qrefcnt_t_cfunc_t_AutocxxConcrete as cfuncptr_t, term_hexrays_plugin,
     };
     pub use super::ffix::{
         cblock_iter,
@@ -565,6 +599,7 @@ pub mod hexrays {
         idalib_hexrays_cblock_iter,
         idalib_hexrays_cblock_iter_next,
         idalib_hexrays_cblock_len,
+        idalib_hexrays_cfunc_body,
         idalib_hexrays_cfunc_find_lvar_by_name,
         idalib_hexrays_cfunc_get_lvar,
         // lvar functions
@@ -577,7 +612,7 @@ pub mod hexrays {
         idalib_hexrays_cinsn_op,
         idalib_hexrays_cinsn_opname,
         idalib_hexrays_clear_cached_cfunc,
-        idalib_hexrays_decompile_func,
+        idalib_hexrays_decompile_function,
         idalib_hexrays_del_call_type,
         idalib_hexrays_get_call_type,
         idalib_hexrays_get_func_arg,
@@ -602,48 +637,8 @@ pub mod hexrays {
         lvar_info_t,
     };
 
-    unsafe impl cxx::ExternType for cfunc_t {
-        type Id = cxx::type_id!("cfunc_t");
-        type Kind = cxx::kind::Opaque;
-    }
-
-    unsafe impl cxx::ExternType for citem_t {
-        type Id = cxx::type_id!("citem_t");
-        type Kind = cxx::kind::Opaque;
-    }
-
-    unsafe impl cxx::ExternType for cinsn_t {
-        type Id = cxx::type_id!("cinsn_t");
-        type Kind = cxx::kind::Opaque;
-    }
-
-    unsafe impl cxx::ExternType for cexpr_t {
-        type Id = cxx::type_id!("cexpr_t");
-        type Kind = cxx::kind::Opaque;
-    }
-
-    unsafe impl cxx::ExternType for cblock_t {
-        type Id = cxx::type_id!("cblock_t");
-        type Kind = cxx::kind::Opaque;
-    }
-
-    unsafe impl cxx::ExternType for cswitch_t {
-        type Id = cxx::type_id!("cswitch_t");
-        type Kind = cxx::kind::Opaque;
-    }
-
-    unsafe impl cxx::ExternType for cthrow_t {
-        type Id = cxx::type_id!("cthrow_t");
-        type Kind = cxx::kind::Opaque;
-    }
-
-    unsafe impl cxx::ExternType for ctry_t {
-        type Id = cxx::type_id!("ctry_t");
-        type Kind = cxx::kind::Opaque;
-    }
-
-    pub unsafe fn decompile_func(
-        f: *mut super::ffi::func_t,
+    pub unsafe fn decompile_function(
+        func_ea: super::ea_t,
         all_blocks: bool,
     ) -> Result<cxx::UniquePtr<cfuncptr_t>, HexRaysError> {
         let mut flags = __impl::DECOMP_NO_WAIT | __impl::DECOMP_NO_CACHE;
@@ -653,8 +648,8 @@ pub mod hexrays {
         }
 
         let mut failure = super::ffix::hexrays_error_t::default();
-        let result = super::ffix::idalib_hexrays_decompile_func(
-            f,
+        let result = super::ffix::idalib_hexrays_decompile_function(
+            func_ea,
             &mut failure as *mut _,
             (flags as i32).into(),
         );
@@ -758,6 +753,66 @@ pub mod inf {
     };
 }
 
+pub mod plugin {
+    #![allow(non_camel_case_types)]
+    #![allow(non_upper_case_globals)]
+    #![allow(unused)]
+
+    pub use super::ffi::{find_plugin, run_plugin};
+    pub use super::ffix::{idalib_create_plugmod, idalib_plugin_flags, idalib_plugin_version};
+
+    include!(concat!(env!("OUT_DIR"), "/plugin.rs"));
+
+    unsafe impl cxx::ExternType for plugin_t {
+        type Id = cxx::type_id!("plugin_t");
+        type Kind = cxx::kind::Trivial;
+    }
+
+    unsafe impl cxx::ExternType for plugmod_t {
+        type Id = cxx::type_id!("plugmod_t");
+        type Kind = cxx::kind::Opaque;
+    }
+
+    pub mod flags {
+        pub use crate::ffi::{
+            PLUGIN_DBG, PLUGIN_DRAW, PLUGIN_FIX, PLUGIN_HIDE, PLUGIN_MOD, PLUGIN_MULTI,
+            PLUGIN_PROC, PLUGIN_SCRIPTED, PLUGIN_SEG, PLUGIN_UNL,
+        };
+    }
+
+    pub trait PlugModBridge: Send + Sync + 'static {
+        fn run(&mut self, arg: usize) -> bool;
+        fn term(&mut self);
+    }
+
+    pub struct PlugMod {
+        inner: Box<dyn PlugModBridge>,
+    }
+
+    impl PlugMod {
+        pub fn new<T: PlugModBridge>(inner: T) -> Self {
+            Self {
+                inner: Box::new(inner),
+            }
+        }
+
+        pub fn run(&mut self, arg: usize) -> bool {
+            self.inner.run(arg)
+        }
+
+        pub fn term(&mut self) {
+            self.inner.term();
+        }
+    }
+}
+
+// NOTE: this is required, since we can't do:
+//
+// ```
+// type PlugMod = crate::plugin::PlugMod;
+// ```
+pub(crate) use plugin::PlugMod;
+
 pub mod pod {
     #![allow(non_camel_case_types)]
     #![allow(non_upper_case_globals)]
@@ -808,6 +863,19 @@ mod ffix {
         type_str: String,
     }
 
+    #[derive(Default)]
+    struct func_tail_t {
+        start_ea: u64,
+        end_ea: u64,
+    }
+
+    extern "Rust" {
+        type PlugMod;
+
+        fn run(self: &mut PlugMod, arg: usize) -> bool;
+        fn term(self: &mut PlugMod);
+    }
+
     unsafe extern "C++" {
         include!("autocxxgen_ffi.h");
         include!("idalib.hpp");
@@ -833,6 +901,7 @@ mod ffix {
         include!("ua_extras.h");
         include!("pdb_extras.h");
         include!("expr_extras.h");
+        include!("plugin_extras.h");
 
         type c_short = autocxx::c_short;
         type c_int = autocxx::c_int;
@@ -861,9 +930,13 @@ mod ffix {
 
         type cblock_iter;
 
-        type plugin_t = super::ffi::plugin_t;
+        type plugin_t = super::plugin::plugin_t;
+        type plugmod_t = super::plugin::plugmod_t;
+
+        unsafe fn idalib_create_plugmod(pm: Box<PlugMod>) -> *mut plugmod_t;
 
         unsafe fn init_library(argc: c_int, argv: *mut *mut c_char) -> c_int;
+        unsafe fn idalib_force_batch_mode();
 
         unsafe fn idalib_open_database_quiet(
             argc: c_int,
@@ -872,6 +945,7 @@ mod ffix {
         ) -> c_int;
         unsafe fn idalib_check_license() -> bool;
         unsafe fn idalib_get_license_id(id: &mut [u8; 6]) -> bool;
+        unsafe fn idalib_is_decompiler_available() -> bool;
 
         // NOTE: we can't use uval_t here due to it resolving to c_ulonglong,
         // which causes `verify_extern_type` to fail...
@@ -887,6 +961,7 @@ mod ffix {
         unsafe fn idalib_set_func_end(func_ea: u64, new_end: u64) -> bool;
         unsafe fn idalib_get_func_flags(func_ea: u64) -> u64;
         unsafe fn idalib_set_func_flags(func_ea: u64, flags: u64) -> bool;
+        unsafe fn idalib_func_tails(f: *const func_t, out: &mut Vec<func_tail_t>);
 
         unsafe fn idalib_func_flow_chart(
             f: *mut func_t,
@@ -898,8 +973,8 @@ mod ffix {
         ) -> *mut cfunc_t;
         unsafe fn idalib_hexrays_cfunc_pseudocode(f: *mut cfunc_t) -> String;
 
-        unsafe fn idalib_hexrays_decompile_func(
-            f: *mut func_t,
+        unsafe fn idalib_hexrays_decompile_function(
+            func_ea: c_ulonglong,
             err: *mut hexrays_error_t,
             flags: c_int,
         ) -> UniquePtr<qrefcnt_t_cfunc_t_AutocxxConcrete>;
@@ -907,6 +982,7 @@ mod ffix {
         unsafe fn idalib_hexrays_cblock_iter(b: *mut cblock_t) -> UniquePtr<cblock_iter>;
         unsafe fn idalib_hexrays_cblock_iter_next(slf: Pin<&mut cblock_iter>) -> *mut cinsn_t;
         unsafe fn idalib_hexrays_cblock_len(b: *mut cblock_t) -> usize;
+        unsafe fn idalib_hexrays_cfunc_body(f: *mut cfunc_t) -> *mut cblock_t;
 
         // cinsn_t accessors
         unsafe fn idalib_hexrays_cinsn_op(insn: *const cinsn_t) -> c_int;
@@ -1208,6 +1284,9 @@ mod ffix {
 
         unsafe fn idalib_ea2str(ea: c_ulonglong) -> String;
 
+
+        unsafe fn idalib_msg(msg: *const c_char);
+
         unsafe fn idalib_get_byte(ea: c_ulonglong) -> u8;
         unsafe fn idalib_get_word(ea: c_ulonglong) -> u16;
         unsafe fn idalib_get_dword(ea: c_ulonglong) -> u32;
@@ -1366,10 +1445,18 @@ mod ffix {
         fn idalib_eval_python_snippet(code: &str, out_error: &mut String) -> bool;
         fn idalib_eval_idc_expr(expr: &str, out_error: &mut String) -> bool;
         fn idalib_get_current_extlang_name() -> String;
+
+        unsafe fn idalib_process_config_directive(directive: *const c_char);
+
+        unsafe fn idalib_format_decls(flags: u32) -> Result<String>;
+
+        unsafe fn idalib_format_cfunc_decls(cfunc: *mut cfunc_t, flags: u32) -> Result<String>;
     }
 }
 
-pub use ffi::{ea_t, range_t};
+pub use ffi::range_t;
+
+pub type ea_t = c_ulonglong;
 pub const BADADDR: ea_t = into_ea(0xffffffff_ffffffffu64);
 
 #[inline(always)]
@@ -1446,10 +1533,10 @@ pub mod func {
         qflow_chart_t,
     };
     pub use super::ffix::{
-        idalib_func_flags, idalib_func_flow_chart, idalib_func_name, idalib_get_func_cmt,
-        idalib_get_func_flags, idalib_qbasic_block_preds, idalib_qbasic_block_succs,
-        idalib_qflow_graph_getn_block, idalib_set_func_cmt, idalib_set_func_end,
-        idalib_set_func_flags, idalib_set_func_start, idalib_update_func,
+        func_tail_t, idalib_func_flags, idalib_func_flow_chart, idalib_func_name,
+        idalib_func_tails, idalib_get_func_cmt, idalib_get_func_flags, idalib_qbasic_block_preds,
+        idalib_qbasic_block_succs, idalib_qflow_graph_getn_block, idalib_set_func_cmt,
+        idalib_set_func_end, idalib_set_func_flags, idalib_set_func_start, idalib_update_func,
     };
 
     pub mod flags {
@@ -1505,8 +1592,11 @@ pub mod segment {
 }
 
 pub mod bytes {
+    #[allow(non_camel_case_types)]
+    pub type flags64_t = autocxx::c_ulonglong;
     pub use super::ffi::{
-        flags64_t, get_flags, is_code, is_data, patch_byte, patch_bytes, patch_dword, patch_qword,
+        get_flags, is_byte, is_code, is_data, is_double, is_dword, is_float, is_off, is_oword,
+        is_qword, is_strlit, is_word, patch_byte, patch_bytes, patch_dword, patch_qword,
         patch_word,
     };
     pub use super::ffix::{
@@ -1516,8 +1606,8 @@ pub mod bytes {
 
 pub mod util {
     pub use super::ffi::{
-        is_align_insn, is_basic_block_end, is_call_insn, is_indirect_jump_insn, is_ret_insn,
-        next_head, prev_head, str2reg,
+        get_imagebase, is_align_insn, is_basic_block_end, is_call_insn, is_indirect_jump_insn,
+        is_ret_insn, next_head, prev_head, str2reg,
     };
 }
 
@@ -1557,18 +1647,6 @@ pub mod strings {
     };
 }
 
-pub mod loader {
-    pub use super::ffi::{find_plugin, plugin_t, run_plugin};
-    pub use super::ffix::{idalib_plugin_flags, idalib_plugin_version};
-
-    pub mod flags {
-        pub use super::super::ffi::{
-            PLUGIN_DBG, PLUGIN_DRAW, PLUGIN_FIX, PLUGIN_HIDE, PLUGIN_MOD, PLUGIN_MULTI,
-            PLUGIN_PROC, PLUGIN_SCRIPTED, PLUGIN_SEG, PLUGIN_UNL,
-        };
-    }
-}
-
 pub mod pdb {
     pub use super::ffix::{
         idalib_get_current_imagebase, idalib_get_messages, idalib_get_pdb_load_result,
@@ -1594,6 +1672,12 @@ pub mod nalt {
 }
 
 pub mod typeinf {
+    // Declaration printing
+    pub use super::ffi::{
+        PDF_DEF_BASE, PDF_DEF_FWD, PDF_HEADER_CMT, PDF_INCL_DEPS, PDF_NO_ANON_NAME,
+    };
+    pub use super::ffix::{idalib_format_cfunc_decls, idalib_format_decls};
+
     // Basic type operations
     pub use super::ffix::{
         idalib_apply_cdecl, idalib_del_type, idalib_get_func_prototype, idalib_get_op_type_str,
@@ -1669,6 +1753,17 @@ pub mod ida {
     use super::{IDAError, ea_t, ffi, ffix};
 
     pub use ffi::auto_wait;
+    pub use ffix::{idalib_msg, idalib_process_config_directive};
+
+    pub fn force_batch_mode() {
+        unsafe { ffix::idalib_force_batch_mode() }
+    }
+
+    pub unsafe fn msg(msg: impl AsRef<str>) -> Result<(), IDAError> {
+        let msg = CString::new(msg.as_ref()).map_err(IDAError::ffi)?;
+        unsafe { ffix::idalib_msg(msg.as_ptr()) };
+        Ok(())
+    }
 
     pub fn is_license_valid() -> bool {
         assert!(
@@ -1677,6 +1772,15 @@ pub mod ida {
         );
 
         unsafe { ffix::idalib_check_license() }
+    }
+
+    pub fn is_decompiler_available() -> bool {
+        assert!(
+            is_main_thread(),
+            "IDA cannot function correctly when not running on the main thread"
+        );
+
+        unsafe { ffix::idalib_is_decompiler_available() }
     }
 
     pub fn license_id() -> Result<[u8; 6], IDAError> {

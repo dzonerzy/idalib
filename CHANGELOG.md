@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.11.1 (2026-11-05)
+
+Features:
+- Add support for applying `ida.cfg` directives (contributor:
+  [@0xdea](https://github.com/0xdea)).
+
+## 0.11.0 (2026-11-01)
+
+Features:
+- Compatibility with IDA 9.5.
+- Use IDA's official license management API for validity, ID, and decompiler
+  availability queries.
+- Enable batch mode on Windows.
+- Support Linux and Windows ARM64 targets and host-to-target cross-compilation
+  (contributor: [@0xdea](https://github.com/0xdea)).
+
+Bugfixes:
+- Ensure correct drop order of objects borrowed from the IDB (contributor:
+  [@0xdea](https://github.com/0xdea)).
+- Keep `c_char` conversions internal so public byte-oriented APIs remain
+  portable.
+- Generate processor-specific instruction constants with the same `u16` type
+  as `InsnType`.
+
+## 0.10.1 (2026-09-11)
+
+Features:
+- Add support for modifying the Hex-Rays decompiler configuration (contributor:
+  [@0xdea](https://github.com/0xdea)).
+- Add image base, instruction mnemonic, and data type accessors (contributor:
+  [@amaanq](https://github.com/amaanq)).
+- Add APIs for creating and removing functions, iterating over function tails,
+  and additional address flags predicates (contributor:
+  [@amaanq](https://github.com/amaanq)).
+
+Bugfix:
+- Safely handle processor-specific operand types (contributor:
+  [@amaanq](https://github.com/amaanq)).
+
+Miscellaneous:
+- Correct spelling in the Rust contribution guidance (contributor:
+  [@mcbbugu](https://github.com/mcbbugu)).
+
+## 0.10.0 (2026-07-26)
+
+- Compatibility with IDA 9.4.
+- Iterator fixes (previously induced infinite loops).
+- Global/function-level type extraction. (contributor:
+  [@0xdea](https://github.com/0xdea)).
+
+## 0.9.0 (2026-04-14)
+
+Features:
+- Compatibility with IDA 9.3sp1.
+- Support for writing Rust-based plugins.
+
+## 0.8.1 (2026-02-21)
+
+Bugfix:
+- Fix build issues on Windows caused by SDK.
+
+## 0.8.0 (2026-02-20)
+
+Compatibility release for IDA 9.3 (contributor:
+  [@yeggor](https://github.com/yeggor)).
+
 ## 0.7.2 (2025-09-16)
 
 Bugfix:

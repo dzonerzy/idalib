@@ -10,10 +10,10 @@
 //!
 //! ```toml
 //! [dependencies]
-//! idalib = "0.7"
+//! idalib = "0.11.1"
 //!
 //! [build-dependencies]
-//! idalib-build = "0.7"
+//! idalib-build = "0.11.1"
 //! ```
 //!
 //! Here is a basic example of a `build.rs` file:
@@ -91,13 +91,21 @@ pub mod plugin;
 pub mod processor;
 pub mod segment;
 pub mod strings;
+pub mod typeinf;
 pub mod xref;
 
 pub use idalib_sys as ffi;
 
 pub use ffi::IDAError;
-pub use idb::{IDB, IDBOpenOptions};
+pub use idb::IDB;
+#[cfg(not(feature = "plugin"))]
+pub use idb::IDBOpenOptions;
 pub use license::{LicenseId, is_valid_license, license_id};
+#[cfg(feature = "plugin")]
+pub use plugin::{IDAPlugin, PluginFlags};
+
+#[cfg(feature = "plugin")]
+pub use idalib_macros::plugin;
 
 pub type Address = u64;
 pub struct AddressFlags<'a> {
@@ -119,6 +127,56 @@ impl<'a> AddressFlags<'a> {
 
     pub fn is_data(&self) -> bool {
         unsafe { ffi::bytes::is_data(self.flags) }
+    }
+
+    pub fn is_byte(&self) -> bool {
+        unsafe { ffi::bytes::is_byte(self.flags) }
+    }
+
+    pub fn is_word(&self) -> bool {
+        unsafe { ffi::bytes::is_word(self.flags) }
+    }
+
+    pub fn is_dword(&self) -> bool {
+        unsafe { ffi::bytes::is_dword(self.flags) }
+    }
+
+    pub fn is_qword(&self) -> bool {
+        unsafe { ffi::bytes::is_qword(self.flags) }
+    }
+
+    pub fn is_oword(&self) -> bool {
+        unsafe { ffi::bytes::is_oword(self.flags) }
+    }
+
+    pub fn is_float(&self) -> bool {
+        unsafe { ffi::bytes::is_float(self.flags) }
+    }
+
+    pub fn is_double(&self) -> bool {
+        unsafe { ffi::bytes::is_double(self.flags) }
+    }
+
+    pub fn is_strlit(&self) -> bool {
+        unsafe { ffi::bytes::is_strlit(self.flags) }
+    }
+
+    pub fn is_off(&self, n: usize) -> bool {
+        unsafe { ffi::bytes::is_off(self.flags, (n as i32).into()) }
+    }
+}
+
+pub struct IDA;
+
+impl IDA {
+    pub fn new(_: &IDB) -> Self {
+        // NOTE: we take the IDB as an argument to ensure that the caller has access to it,
+        // therefore ensuring the library is correctly initialised.
+        Self
+    }
+
+    pub fn msg(&self, message: impl AsRef<str>) -> Result<(), IDAError> {
+        unsafe { ffi::ida::msg(message) }
     }
 }
 
@@ -145,40 +203,19 @@ impl IDAVersion {
 
 static INIT: OnceLock<Mutex<()>> = OnceLock::new();
 
-// On non-Windows platforms, we can directly access the batch symbol
-#[cfg(not(target_os = "windows"))]
-unsafe extern "C" {
-    static mut batch: std::ffi::c_char;
-}
-
-// On Windows, DLL data imports use __imp_ prefix and are pointers to the actual data.
-// The ida.lib import library exports __imp_batch as a pointer to the batch variable.
-#[cfg(target_os = "windows")]
-unsafe extern "C" {
-    #[link_name = "__imp_batch"]
-    static mut batch_ptr: *mut bool;
-}
-
 pub(crate) type IDARuntimeHandle = MutexGuard<'static, ()>;
 
-/// Force IDA into batch mode, preventing dialog boxes and user input prompts.
-/// This is essential for headless/automated usage to prevent blocking.
+#[cfg(not(feature = "plugin"))]
 pub fn force_batch_mode() {
-    #[cfg(not(target_os = "windows"))]
-    unsafe {
-        batch = 1;
-    }
-
-    #[cfg(target_os = "windows")]
-    unsafe {
-        // On Windows, batch_ptr is a pointer to the actual batch variable in ida.dll
-        // We need to dereference it to set the value
-        if !batch_ptr.is_null() {
-            *batch_ptr = true;
-        }
-    }
+    ffi::ida::force_batch_mode();
 }
 
+#[cfg(feature = "plugin")]
+pub fn init_library() -> &'static Mutex<()> {
+    INIT.get_or_init(|| Mutex::new(()))
+}
+
+#[cfg(not(feature = "plugin"))]
 pub fn init_library() -> &'static Mutex<()> {
     INIT.get_or_init(|| {
         force_batch_mode();
@@ -192,6 +229,7 @@ pub(crate) fn prepare_library() -> IDARuntimeHandle {
     mutex.lock().unwrap()
 }
 
+#[cfg(not(feature = "plugin"))]
 pub fn enable_console_messages(enabled: bool) {
     init_library();
     ffi::ida::enable_console_messages(enabled);

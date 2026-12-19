@@ -31,9 +31,9 @@ struct cblock_iter {
 cfunc_t *idalib_hexrays_cfuncptr_inner(const cfuncptr_t *f) { return *f; }
 
 std::unique_ptr<cfuncptr_t>
-idalib_hexrays_decompile_func(func_t *f, hexrays_error_t *err, int flags) {
+idalib_hexrays_decompile_function(ea_t func_ea, hexrays_error_t *err, int flags) {
   hexrays_failure_t failure;
-  cfuncptr_t cf = decompile_func(f, &failure, flags);
+  cfuncptr_t cf = decompile_function(func_ea, &failure, flags);
 
   if (failure.code >= 0 && cf != nullptr) {
     return std::unique_ptr<cfuncptr_t>(new cfuncptr_t(cf));
@@ -710,3 +710,4 @@ bool idalib_hexrays_set_func_cc(uint64_t func_ea, const char *cc_name) {
 void idalib_hexrays_clear_cached_cfunc(uint64_t func_ea) {
   mark_cfunc_dirty(static_cast<ea_t>(func_ea));
 }
+cblock_t *idalib_hexrays_cfunc_body(cfunc_t *f) { return f->body.cblock; }

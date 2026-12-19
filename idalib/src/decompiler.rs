@@ -12,6 +12,7 @@ use crate::ffi::hexrays::{
     idalib_hexrays_cblock_iter,
     idalib_hexrays_cblock_iter_next,
     idalib_hexrays_cblock_len,
+    idalib_hexrays_cfunc_body,
     idalib_hexrays_cfunc_find_lvar_by_name,
     idalib_hexrays_cfunc_get_lvar,
     // lvar functions
@@ -190,13 +191,12 @@ impl<'a> CFunction<'a> {
         unsafe { idalib_hexrays_cfunc_pseudocode(self.ptr) }
     }
 
-    fn as_cfunc(&self) -> &cfunc_t {
-        unsafe { self.ptr.as_ref().expect("valid pointer") }
+    pub(crate) fn as_ptr(&self) -> *mut cfunc_t {
+        self.ptr
     }
 
     pub fn body(&self) -> CBlock<'_> {
-        let cf = self.as_cfunc();
-        let ptr = unsafe { cf.body.__bindgen_anon_1.cblock };
+        let ptr = unsafe { idalib_hexrays_cfunc_body(self.ptr) };
 
         CBlock {
             ptr,
@@ -440,6 +440,10 @@ pub fn set_func_cc(func_ea: Address, cc_name: &str) -> bool {
 /// Clear cached decompilation result to force re-decompilation
 pub fn clear_cached_cfunc(func_ea: Address) {
     unsafe { idalib_hexrays_clear_cached_cfunc(func_ea.into()) }
+}
+
+impl Drop for CFunction<'_> {
+    fn drop(&mut self) {}
 }
 
 impl<'a> CBlock<'a> {
