@@ -137,13 +137,26 @@ impl<'a> StringList<'a> {
         Some(String::from_utf8_lossy(&buf).into_owned())
     }
 
+    /// Address of a string in the bytes. `None` for synthetic strings (IDA 9.5
+    /// lists strings that code builds, which have no bytes; read them with
+    /// `ffi::analysis::idalib_synth_strings_range`).
     pub fn get_address_by_index(&self, index: StringIndex) -> Option<Address> {
+        if self.is_synthetic(index) {
+            return None;
+        }
         let addr = unsafe { idalib_get_strlist_item_addr(index) };
         if addr == BADADDR {
             None
         } else {
             Some(addr.into())
         }
+    }
+
+    /// Whether the string at `index` is synthetic (`STRTYPE_SYNTH`).
+    pub fn is_synthetic(&self, index: StringIndex) -> bool {
+        const STRLYT_SYNTH: i32 = 4;
+        let raw = unsafe { idalib_get_strlist_item_type(index) };
+        unsafe { idalib_get_string_layout(raw) == STRLYT_SYNTH }
     }
 
     fn get_length_by_index(&self, index: StringIndex) -> usize {

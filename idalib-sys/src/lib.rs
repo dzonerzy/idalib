@@ -869,6 +869,31 @@ mod ffix {
         end_ea: u64,
     }
 
+    #[derive(Default, Clone)]
+    struct indexer_hit_t {
+        name: String,
+        ea: u64,
+        score: i32,
+        kind: i32,
+        ltype_ordinal: i32,
+    }
+
+    #[derive(Default, Clone)]
+    struct reg_value_t {
+        value: u64,
+        def_ea: u64,
+        flags: u32,
+    }
+
+    #[derive(Default, Clone)]
+    struct synth_string_info_t {
+        ea: u64,
+        text: String,
+        provider: u8,
+        uses: Vec<u64>,
+        parts: Vec<u64>,
+    }
+
     extern "Rust" {
         type PlugMod;
 
@@ -900,6 +925,7 @@ mod ffix {
         include!("typeinf_extras.h");
         include!("ua_extras.h");
         include!("pdb_extras.h");
+        include!("analysis95_extras.h");
         include!("expr_extras.h");
         include!("plugin_extras.h");
 
@@ -1440,6 +1466,37 @@ mod ffix {
         ) -> bool;
         unsafe fn idalib_get_messages(out_buf: *mut c_char, buf_size: usize, count: i32);
 
+        // IDA 9.5 analysis: indexer, register value tracker, synthetic strings
+        fn idalib_indexer_enabled() -> bool;
+        fn idalib_indexer_search(
+            query: &str,
+            fuzzy: bool,
+            subindex: i32,
+            max_results: i32,
+            min_score: i32,
+            out: &mut Vec<indexer_hit_t>,
+        ) -> bool;
+        fn idalib_find_reg_value(
+            ea: u64,
+            regname: &str,
+            max_depth: i32,
+            state: &mut String,
+            desc: &mut String,
+            stride: &mut i32,
+            out: &mut Vec<reg_value_t>,
+        ) -> bool;
+        fn idalib_find_op_value(
+            ea: u64,
+            opnum: i32,
+            max_depth: i32,
+            state: &mut String,
+            desc: &mut String,
+            stride: &mut i32,
+            out: &mut Vec<reg_value_t>,
+        ) -> bool;
+        fn idalib_synth_strings_range(ea1: u64, ea2: u64, out: &mut Vec<synth_string_info_t>);
+        fn idalib_synth_strings_related(ea: u64, out: &mut Vec<synth_string_info_t>) -> bool;
+
         // Scripting/extlang support
         fn idalib_has_python_extlang() -> bool;
         fn idalib_eval_python_snippet(code: &str, out_error: &mut String) -> bool;
@@ -1644,6 +1701,14 @@ pub mod strings {
     pub use super::ffix::{
         idalib_get_string_layout, idalib_get_string_width, idalib_get_strlist_item_addr,
         idalib_get_strlist_item_length, idalib_get_strlist_item_type,
+    };
+}
+
+pub mod analysis {
+    pub use super::ffix::{
+        idalib_find_op_value, idalib_find_reg_value, idalib_indexer_enabled,
+        idalib_indexer_search, idalib_synth_strings_range, idalib_synth_strings_related,
+        indexer_hit_t, reg_value_t, synth_string_info_t,
     };
 }
 
